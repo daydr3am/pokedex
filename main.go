@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"codeberg.org/jadnb/pokedex/internal/pokeapi"
+	"codeberg.org/jadnb/pokedex/internal/pokedex"
 )
 
 type cliCommand struct {
@@ -16,6 +17,7 @@ type cliCommand struct {
 
 type config struct {
 	pokeApiClient *pokeapi.PokeApiClient
+	pokedex       *pokedex.Pokedex
 }
 
 var commands map[string]cliCommand
@@ -64,7 +66,7 @@ func commandMapb(cfg *config, args []string) error {
 
 func commandExplore(cfg *config, args []string) error {
 	if len(args) < 2 {
-		return fmt.Errorf("Expected 2 arguments got %v", len(args))
+		return fmt.Errorf("Expected 1 arguments got %v", len(args)-1)
 	}
 	result, err := cfg.pokeApiClient.GetLocation(args[1])
 	if err != nil {
@@ -75,6 +77,29 @@ func commandExplore(cfg *config, args []string) error {
 		fmt.Println(encounter.Pokemon.Name)
 	}
 
+	return nil
+}
+
+func commandCatch(cfg *config, args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("Expected 1 arguments got %v", len(args)-1)
+	}
+	result, err := cfg.pokeApiClient.GetPokemon(args[1])
+	if err != nil {
+		return err
+	}
+
+	cfg.pokedex.Catch(result)
+	return nil
+}
+
+func commandInspect(cfg *config, args []string) error {
+	cfg.pokedex.Inspect(args[1])
+	return nil
+}
+
+func commandPokdex(cfg *config, args []string) error {
+	cfg.pokedex.CaughtPokemon()
 	return nil
 }
 
@@ -105,6 +130,21 @@ func registerCommands() {
 			description: "Exit the pokedex",
 			callback:    commandExit,
 		},
+		"catch": {
+			name:        "catch",
+			description: "Attempt to catch a pokemon",
+			callback:    commandCatch,
+		},
+		"inspect": {
+			name:        "inspect",
+			description: "show information about a caught pokemon",
+			callback:    commandInspect,
+		},
+		"pokedex": {
+			name:        "pokedex",
+			description: "shows all the entries in your pokedex",
+			callback:    commandPokdex,
+		},
 	}
 }
 
@@ -114,6 +154,7 @@ func main() {
 
 	config := config{
 		pokeApiClient: pokeapi.NewPokeClient(),
+		pokedex:       pokedex.NewPokedex(),
 	}
 
 	for {

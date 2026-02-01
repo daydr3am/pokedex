@@ -65,7 +65,81 @@ type PokeApiClient struct {
 	cache               *pokecache.Cache
 }
 
+type PokemonAbility struct {
+	IsHidden bool             `json:"is_hidden"`
+	Slot     int              `json:"slot"`
+	Ability  NamedAPIResource `json:"ability"`
+}
+
+type PokemonType struct {
+	Slot int              `json:"slot"`
+	Type NamedAPIResource `json:"type"`
+}
+
+type Pokemon struct {
+	Id             int                `json:"id"`
+	Name           string             `json:"name"`
+	BaseExperience int                `json:"base_experience"`
+	Height         int                `json:"height"`
+	IsDefault      bool               `json:"is_default"`
+	Order          int                `json:"order"`
+	Weight         int                `json:"weight"`
+	Abilities      []PokemonAbility   `json:"abilities"`
+	Forms          []NamedAPIResource `json:"forms"`
+	GameIndices    []struct {
+		GameIndex int              `json:"game_index"`
+		Version   NamedAPIResource `json:"version"`
+	} `json:"game_indices"`
+	HeldItems []struct {
+		Item           NamedAPIResource `json:"version"`
+		VersionDetails []struct {
+			Version NamedAPIResource `json:"version"`
+			Rarity  int              `json:"rarity"`
+		} `json:"version_details"`
+	} `json:"held_items"`
+	LocationAreaEncounters string `json:"location_area_encounters"`
+	Moves                  []struct {
+		Move                NamedAPIResource `json:"move"`
+		VersionGroupDetails []struct {
+			MoveLearnMethod NamedAPIResource `json:"move_learn_method"`
+			VersionGroup    NamedAPIResource `json:"version_group"`
+			LevelLearnedAt  int              `json:"level_learned_at"`
+			Order           int              `json:"order"`
+		} `json:"version_group_details"`
+	} `json:"moves"`
+	PastTypes []struct {
+		Generation NamedAPIResource `json:"generation"`
+		Types      []PokemonType    `json:"types"`
+	} `json:"past_types"`
+	PastAbilities []struct {
+		Generation NamedAPIResource `json:"generation"`
+		Abilities  []PokemonAbility
+	} `json:"past_abilities"`
+	Sprites struct {
+		FrontDefault     string `json:"front_default"`
+		FrontShiny       string `json:"front_shiny"`
+		FrontFemale      string `json:"front_female"`
+		FrontShinyFemale string `json:"front_shiny_female"`
+		BackDefault      string `json:"back_default"`
+		BackShiny        string `json:"back_shiny"`
+		BackFemale       string `json:"back_female"`
+		BackShinyFemale  string `json:"back_shiny_female"`
+	} `json:"sprites"`
+	Cries struct {
+		Latest string `json:"latest"`
+		Legacy string `json:"legacy"`
+	} `json:"cries"`
+	Species NamedAPIResource `json:"species"`
+	Stats   []struct {
+		Stat     NamedAPIResource `json:"stat"`
+		Effort   int              `json:"effort"`
+		BaseStat int              `json:"base_stat"`
+	} `json:"stats"`
+	Types []PokemonType `json:"types"`
+}
+
 const locationBaseUrl = "https://pokeapi.co/api/v2/location-area/"
+const pokemonUrl = "https://pokeapi.co/api/v2/pokemon/"
 
 func NewPokeClient() *PokeApiClient {
 	return &PokeApiClient{
@@ -74,12 +148,15 @@ func NewPokeClient() *PokeApiClient {
 	}
 }
 
-func (self *PokeApiClient) get(url string) ([]byte, error) {
-	if data, ok := self.cache.Get(url); ok {
+func (client *PokeApiClient) get(url string) ([]byte, error) {
+	if data, ok := client.cache.Get(url); ok {
 		return data, nil
 	}
 
 	res, err := http.Get(url)
+	if res.StatusCode == 404 {
+		return nil, fmt.Errorf("%s not found", url)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -90,13 +167,13 @@ func (self *PokeApiClient) get(url string) ([]byte, error) {
 		return nil, err
 	}
 
-	self.cache.Add(url, body)
+	client.cache.Add(url, body)
 
 	return body, nil
 }
 
-func (self *PokeApiClient) fetchLocationList(url string) (*LocationAreaListResponse, error) {
-	body, err := self.get(url)
+func (client *PokeApiClient) fetchLocationList(url string) (*LocationAreaListResponse, error) {
+	body, err := client.get(url)
 	if err != nil {
 		return nil, err
 	}
@@ -110,44 +187,60 @@ func (self *PokeApiClient) fetchLocationList(url string) (*LocationAreaListRespo
 	return &response, nil
 }
 
-func (this *PokeApiClient) NextLocations() (*LocationAreaListResponse, error) {
-	if this.nextLocationUrl == "" {
+func (client *PokeApiClient) NextLocations() (*LocationAreaListResponse, error) {
+	if client.nextLocationUrl == "" {
 		return nil, fmt.Errorf("You are on the last page")
 	}
 
-	response, err := this.fetchLocationList(this.nextLocationUrl)
+	response, err := client.fetchLocationList(client.nextLocationUrl)
 	if err != nil {
 		return nil, err
 	}
 
-	this.nextLocationUrl = response.Next
-	this.previousLocationUrl = response.Previous
+	client.nextLocationUrl = response.Next
+	client.previousLocationUrl = response.Previous
 	return response, nil
 }
 
-func (this *PokeApiClient) PreviousLocations() (*LocationAreaListResponse, error) {
-	if this.previousLocationUrl == "" {
+func (client *PokeApiClient) PreviousLocations() (*LocationAreaListResponse, error) {
+	if client.previousLocationUrl == "" {
 		return nil, fmt.Errorf("You are on the first page")
 	}
 
-	response, err := this.fetchLocationList(this.previousLocationUrl)
+	response, err := client.fetchLocationList(client.previousLocationUrl)
 	if err != nil {
 		return nil, err
 	}
 
-	this.nextLocationUrl = response.Next
-	this.previousLocationUrl = response.Previous
+	client.nextLocationUrl = response.Next
+	client.previousLocationUrl = response.Previous
 	return response, nil
 }
 
-func (this *PokeApiClient) GetLocation(name string) (*LocationAreaResponse, error) {
+func (client *PokeApiClient) GetLocation(name string) (*LocationAreaResponse, error) {
 	url := locationBaseUrl + name
-	content, err := this.get(url)
+	content, err := client.get(url)
 	if err != nil {
 		return nil, err
 	}
 
 	result := LocationAreaResponse{}
+	err = json.Unmarshal(content, &result)
+	if err != nil {
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+func (client *PokeApiClient) GetPokemon(name string) (*Pokemon, error) {
+	url := pokemonUrl + name
+	content, err := client.get(url)
+	if err != nil {
+		return nil, err
+	}
+
+	result := Pokemon{}
 	err = json.Unmarshal(content, &result)
 	if err != nil {
 		return nil, err
